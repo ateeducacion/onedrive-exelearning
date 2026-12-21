@@ -1,5 +1,5 @@
-import { requestAccessToken } from '../auth/msal-token-client';
 import { mount } from '../../vendor/reader/mount.js';
+import { requestAccessToken } from '../auth/msal-token-client';
 import { validatePackage } from '../elpx/package-validator';
 import { readPackage, ZipReadError } from '../elpx/zip-reader';
 import {
@@ -168,7 +168,12 @@ export async function renderViewerMode(
     iframe.className = 'viewer-frame';
     iframe.title = metadata.name;
     host.replaceChildren(iframe);
-    dispose = mount(iframe, { entries, indexEntry, filename: metadata.name, bytes });
+    dispose = mount(iframe, {
+      entries,
+      indexEntry,
+      filename: metadata.name,
+      bytes,
+    });
     status.set('Preview loaded.', 'success');
   }
 
