@@ -17,7 +17,7 @@ Live deploy: <https://exelearning.github.io/onedrive-exelearning/>
 - **Open from OneDrive**: sign in with Microsoft, pick a `.elpx` file in the
   built-in OneDrive picker, and the project opens in the embedded
   eXeLearning editor.
-- **Initial preview**: a sandboxed preview of the `.elpx` is rendered before
+- **Initial preview**: an opaque preview of the `.elpx` using the shared reader is rendered before
   the editor loads, mirroring the Google Drive integration. Click *Edit in
   eXeLearning* to switch to the editor.
 - **Create new projects**: start with a blank `Untitled.elpx` (auto-numbered
