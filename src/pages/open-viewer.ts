@@ -1,7 +1,6 @@
 import { requestAccessToken } from '../auth/msal-token-client';
-import { createPackageIframe } from '../elpx/iframe-renderer';
+import { mount } from '../../vendor/reader/mount.js';
 import { validatePackage } from '../elpx/package-validator';
-import { ViewerSession } from '../elpx/viewer-session';
 import { readPackage, ZipReadError } from '../elpx/zip-reader';
 import {
   type DriveItemRef,
@@ -9,12 +8,6 @@ import {
 } from '../onedrive/onedrive-api';
 import { fetchEditableDriveFile } from '../onedrive/onedrive-download';
 import { publishElpxThumbnailFromEntries } from '../onedrive/onedrive-thumbnail';
-import {
-  ensureRuntimeWorker,
-  type RuntimeWorker,
-  registerSession,
-  unregisterSession,
-} from '../sw/service-worker-client';
 import {
   closeEditor,
   requiredElement,
@@ -50,8 +43,7 @@ export async function renderViewerMode(
   ) as HTMLButtonElement;
   const host = requiredElement(root, '#viewer-host');
 
-  let activeWorker: RuntimeWorker | null = null;
-  let activeSessionId: string | null = null;
+  let dispose: (() => void) | undefined;
   let transitionToEditor: (() => Promise<void>) | null = null;
 
   editButton.disabled = true;
@@ -171,30 +163,18 @@ export async function renderViewerMode(
     }
 
     const indexEntry = validation.shape.indexEntry ?? 'index.html';
-    const session = ViewerSession.create({
-      entries,
-      indexEntry,
-      filename: metadata.name,
-    });
-    activeWorker = await ensureRuntimeWorker();
-    activeSessionId = session.id;
-    await registerSession(activeWorker, session);
-    const iframe = createPackageIframe({
-      runtimeBase: activeWorker.runtimeBase,
-      sessionId: session.id,
-      indexEntry: session.indexEntry,
-      title: metadata.name,
-    });
+    dispose?.();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'viewer-frame';
+    iframe.title = metadata.name;
     host.replaceChildren(iframe);
+    dispose = mount(iframe, { entries, indexEntry, filename: metadata.name, bytes });
     status.set('Preview loaded.', 'success');
   }
 
   async function teardownViewerSession(): Promise<void> {
-    if (activeWorker && activeSessionId) {
-      await unregisterSession(activeWorker, activeSessionId);
-    }
-    activeWorker = null;
-    activeSessionId = null;
+    dispose?.();
+    dispose = undefined;
   }
 
   window.addEventListener('beforeunload', () => {
