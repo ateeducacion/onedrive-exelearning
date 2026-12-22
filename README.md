@@ -115,8 +115,9 @@ npm test               # vitest (unit tests in src/**/*.test.ts)
 ```
 
 The Vitest suite covers PKCE helpers, the Microsoft Graph state model,
-package validation, zip reading, the viewer session and path normalization.
-All tests run in jsdom and require no network access.
+package validation, ZIP reading and path normalization. These tests run offline.
+The browser checks in `vendor/reader/browser.mjs` exercise the distributed
+reader in Chromium, Firefox and WebKit, including links between pages.
 
 ## Build and packaging
 

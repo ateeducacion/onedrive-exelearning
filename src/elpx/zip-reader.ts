@@ -1,7 +1,6 @@
 /**
  * Reads an `.elpx` (ZIP) archive in the browser using fflate. The output is
- * keyed by normalized entry path; binary entries stay as `Uint8Array` so the
- * Service Worker can hand them back as bytes without re-decoding.
+ * keyed by normalized entry path. The shared reader takes each entry as bytes.
  *
  * Limits are enforced on the number of entries and on the total decompressed
  * size to prevent ZIP bombs.

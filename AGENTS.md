@@ -189,12 +189,12 @@ eXeLearning.
 ├── index.html
 ├── .env.example
 ├── .github/workflows/deploy.yml
+├── vendor/reader/
 ├── public/
 │   ├── auth-callback.html
 │   ├── editor/
 │   ├── templates/
 │   │   └── blank.elpx
-│   ├── runtime/sw.js
 │   └── icons/
 └── src/
     ├── main.ts
@@ -204,7 +204,6 @@ eXeLearning.
     ├── onedrive/
     ├── editor/
     ├── elpx/
-    ├── sw/
     └── ui/
 ```
 

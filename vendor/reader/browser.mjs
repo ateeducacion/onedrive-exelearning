@@ -20,6 +20,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 try {
   for (const [provider, url] of Object.entries({
+    navigation: '',
     youtube: 'https://www.youtube.com/embed/M7lc1UVf-VE',
     vimeo: 'https://player.vimeo.com/video/76979871',
     pdf: 'document.pdf'
@@ -38,7 +39,10 @@ try {
       const child = await (await fetch('/exe-external-media-child.min.js')).text();
       const bytes = s => new TextEncoder().encode(s);
       const entries = new Map([
-        ['index.html', bytes('<html><head></head><body><h1>Course</h1><iframe width="480" height="270" src="' + src + '"></iframe></body></html>')],
+        ['index.html', bytes(src
+          ? '<html><head></head><body><h1>Course</h1><iframe width="480" height="270" src="' + src + '"></iframe></body></html>'
+          : `<html><head></head><body><h1>Course</h1><a href="html/next%20page.html" onclick="localStorage.setItem('page','two')">Next</a></body></html>`)],
+        ['html/next page.html', bytes('<html><head></head><body><h1>Second page</h1></body></html>')],
         ['document.pdf', bytes("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 26 >>\nstream\n0 0 1 rg 0 0 300 300 re f\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n294\n%%EOF\n")]
       ]);
       renderPackage(frame, {entries, indexEntry:'index.html'}, {child, root:''});
@@ -46,7 +50,12 @@ try {
     const course = page.frameLocator('#course');
     assert.equal(await course.locator('h1').evaluate(() => window.origin), 'null');
     assert.equal(await page.locator('#course').evaluate(f => f.contentDocument), null);
-    if (provider === 'pdf') {
+    if (provider === 'navigation') {
+      await course.getByRole('link', { name: 'Next' }).press('Enter');
+      const state = await course.getByText('Second page').evaluate(() => [window.origin, localStorage.getItem('page')]);
+      assert.deepEqual(state, ['null', 'two']);
+      assert.equal(await page.evaluate(() => localStorage.getItem('page')), null);
+    } else if (provider === 'pdf') {
       await course.locator('.exe-preview-pdf-link a').waitFor();
       await page.evaluate(() => {
         const open = window.open.bind(window);

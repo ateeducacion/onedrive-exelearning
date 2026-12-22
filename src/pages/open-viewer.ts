@@ -110,7 +110,7 @@ export async function renderViewerMode(
 
     transitionToEditor = async () => {
       status.set('Opening editor…');
-      await teardownViewerSession();
+      closePreview();
       host.replaceChildren();
       setOpenMode('editor');
       await renderEditorMode(root, {
@@ -163,7 +163,7 @@ export async function renderViewerMode(
     }
 
     const indexEntry = validation.shape.indexEntry ?? 'index.html';
-    dispose?.();
+    closePreview();
     const iframe = document.createElement('iframe');
     iframe.className = 'viewer-frame';
     iframe.title = metadata.name;
@@ -177,14 +177,12 @@ export async function renderViewerMode(
     status.set('Preview loaded.', 'success');
   }
 
-  async function teardownViewerSession(): Promise<void> {
+  function closePreview(): void {
     dispose?.();
     dispose = undefined;
   }
 
-  window.addEventListener('beforeunload', () => {
-    void teardownViewerSession();
-  });
+  window.addEventListener('beforeunload', closePreview);
 }
 
 function isLegacyElpFilename(name: string): boolean {
