@@ -51,8 +51,9 @@ preview and opens the editor directly.
   server-side token exchange or backend persistence.
 - There is no collaborative editing.
 - Large `.elpx` files are constrained by browser memory and OneDrive
-  upload limits (chunked upload via `createUploadSession` kicks in
-  automatically above ~4 MB).
+  upload limits. Above 4 MiB the app authenticates `createUploadSession`
+  with Graph, then sends chunks to the returned URL without forwarding the
+  Graph token. An expired or rejected session fails the save.
 - Custom thumbnails are only persisted on drive types that allow custom
   thumbnails. On personal OneDrive accounts the system-generated
   thumbnail is used instead.

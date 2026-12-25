@@ -133,9 +133,7 @@ export interface DownloadItemOptions extends GraphRequestOptions {
 }
 
 /**
- * Download the bytes for a DriveItem. Issues a GET against `/content`, which
- * Microsoft Graph answers with a `302` redirect to a short-lived
- * `@microsoft.graph.downloadUrl`. `fetch` transparently follows the redirect.
+ * Read the response body from Graph's /content endpoint. A redirect is optional.
  */
 export async function downloadDriveItem(
   options: DownloadItemOptions,
