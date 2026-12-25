@@ -139,14 +139,14 @@ export interface DownloadItemOptions extends GraphRequestOptions {
  */
 export async function downloadDriveItem(
   options: DownloadItemOptions,
-): Promise<ArrayBuffer> {
+): Promise<Blob> {
   const url = `${buildItemUrl(options.ref).toString()}/content`;
   const response = await graphFetch(url, {
     method: 'GET',
     token: options.token,
     signal: options.signal,
   });
-  return response.arrayBuffer();
+  return response.blob();
 }
 
 export interface UpdateContentOptions extends GraphRequestOptions {

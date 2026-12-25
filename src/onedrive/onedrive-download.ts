@@ -9,7 +9,7 @@ import {
 export async function fetchEditableDriveFile(options: {
   token: string;
   ref: DriveItemRef;
-}): Promise<{ metadata: DriveItem; bytes: ArrayBuffer }> {
+}): Promise<{ metadata: DriveItem; bytes: Blob }> {
   const metadata = await getDriveItem({
     token: options.token,
     ref: options.ref,

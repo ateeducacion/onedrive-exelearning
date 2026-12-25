@@ -1,3 +1,4 @@
+import type { PackageEntries } from '../../vendor/reader/mount.js';
 import { ELPX_MIME_TYPE } from '../config';
 import { extractZipEntry } from '../elpx/zip-extract';
 import {
@@ -47,11 +48,12 @@ export async function publishElpxThumbnail(options: {
 export async function publishElpxThumbnailFromEntries(options: {
   token: string;
   ref: DriveItemRef;
-  entries: ReadonlyMap<string, Uint8Array>;
+  entries: PackageEntries;
 }): Promise<void> {
   try {
     const entry = options.entries.get(SCREENSHOT_PATH);
-    const screenshot = entry ? toArrayBuffer(entry) : null;
+    const screenshot =
+      entry instanceof Uint8Array ? toArrayBuffer(entry) : null;
     await pushThumbnail({
       token: options.token,
       ref: options.ref,

@@ -28,7 +28,7 @@ export interface EditorModeContext {
   ref: DriveItemRef;
   prefetched?: {
     metadata: DriveItem;
-    bytes: ArrayBuffer;
+    bytes: Blob;
   };
 }
 
@@ -83,7 +83,7 @@ export async function renderEditorMode(
     openButton.hidden = true;
 
     let metadata: DriveItem;
-    let bytes: ArrayBuffer;
+    let bytes: Blob;
     if (ctx.prefetched) {
       ({ metadata, bytes } = ctx.prefetched);
     } else {
@@ -143,7 +143,10 @@ export async function renderEditorMode(
 
     await editor.load();
     status.set('Opening…');
-    await editor.openFile({ bytes, filename: metadata.name });
+    await editor.openFile({
+      bytes: await bytes.arrayBuffer(),
+      filename: metadata.name,
+    });
     if (isLegacyElp) {
       status.set(
         'Opened legacy file. Saving will create a new .elpx in the same folder.',

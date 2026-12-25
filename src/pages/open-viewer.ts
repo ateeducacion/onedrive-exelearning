@@ -1,7 +1,11 @@
-import { mount } from '../../vendor/reader/mount.js';
+import {
+  mount,
+  type PackageEntries,
+  readPackage,
+  ZipReadError,
+} from '../../vendor/reader/mount.js';
 import { requestAccessToken } from '../auth/msal-token-client';
 import { validatePackage } from '../elpx/package-validator';
-import { readPackage, ZipReadError } from '../elpx/zip-reader';
 import {
   type DriveItemRef,
   getDriveItemPermissions,
@@ -121,7 +125,7 @@ export async function renderViewerMode(
 
     status.set('Reading package…');
     let validation: ReturnType<typeof validatePackage> | null = null;
-    let entries: ReadonlyMap<string, Uint8Array> | null = null;
+    let entries: PackageEntries | null = null;
     try {
       const result = await readPackage(bytes);
       entries = result.entries;
