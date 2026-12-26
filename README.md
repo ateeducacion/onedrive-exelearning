@@ -17,7 +17,7 @@ Live deploy: <https://exelearning.github.io/onedrive-exelearning/>
 - **Open from OneDrive**: sign in with Microsoft, pick a `.elpx` file in the
   built-in OneDrive picker, and the project opens in the embedded
   eXeLearning editor.
-- **Initial preview**: a sandboxed preview of the `.elpx` is rendered before
+- **Initial preview**: an opaque preview of the `.elpx` using the shared reader is rendered before
   the editor loads, mirroring the Google Drive integration. Click *Edit in
   eXeLearning* to switch to the editor.
 - **Create new projects**: start with a blank `Untitled.elpx` (auto-numbered
@@ -51,8 +51,9 @@ preview and opens the editor directly.
   server-side token exchange or backend persistence.
 - There is no collaborative editing.
 - Large `.elpx` files are constrained by browser memory and OneDrive
-  upload limits (chunked upload via `createUploadSession` kicks in
-  automatically above ~4 MB).
+  upload limits. Above 4 MiB the app authenticates `createUploadSession`
+  with Graph, then sends chunks to the returned URL without forwarding the
+  Graph token. An expired or rejected session fails the save.
 - Custom thumbnails are only persisted on drive types that allow custom
   thumbnails. On personal OneDrive accounts the system-generated
   thumbnail is used instead.
@@ -115,8 +116,9 @@ npm test               # vitest (unit tests in src/**/*.test.ts)
 ```
 
 The Vitest suite covers PKCE helpers, the Microsoft Graph state model,
-package validation, zip reading, the viewer session and path normalization.
-All tests run in jsdom and require no network access.
+package validation, ZIP reading and path normalization. These tests run offline.
+The browser checks in `vendor/reader/browser.mjs` exercise the distributed
+reader in Chromium, Firefox and WebKit, including links between pages.
 
 ## Build and packaging
 

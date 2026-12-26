@@ -1,20 +1,17 @@
+import {
+  mount,
+  type PackageEntries,
+  readPackage,
+  ZipReadError,
+} from '../../vendor/reader/mount.js';
 import { requestAccessToken } from '../auth/msal-token-client';
-import { createPackageIframe } from '../elpx/iframe-renderer';
 import { validatePackage } from '../elpx/package-validator';
-import { ViewerSession } from '../elpx/viewer-session';
-import { readPackage, ZipReadError } from '../elpx/zip-reader';
 import {
   type DriveItemRef,
   getDriveItemPermissions,
 } from '../onedrive/onedrive-api';
 import { fetchEditableDriveFile } from '../onedrive/onedrive-download';
 import { publishElpxThumbnailFromEntries } from '../onedrive/onedrive-thumbnail';
-import {
-  ensureRuntimeWorker,
-  type RuntimeWorker,
-  registerSession,
-  unregisterSession,
-} from '../sw/service-worker-client';
 import {
   closeEditor,
   requiredElement,
@@ -50,8 +47,7 @@ export async function renderViewerMode(
   ) as HTMLButtonElement;
   const host = requiredElement(root, '#viewer-host');
 
-  let activeWorker: RuntimeWorker | null = null;
-  let activeSessionId: string | null = null;
+  let dispose: (() => void) | undefined;
   let transitionToEditor: (() => Promise<void>) | null = null;
 
   editButton.disabled = true;
@@ -118,7 +114,7 @@ export async function renderViewerMode(
 
     transitionToEditor = async () => {
       status.set('Opening editor…');
-      await teardownViewerSession();
+      closePreview();
       host.replaceChildren();
       setOpenMode('editor');
       await renderEditorMode(root, {
@@ -129,7 +125,7 @@ export async function renderViewerMode(
 
     status.set('Reading package…');
     let validation: ReturnType<typeof validatePackage> | null = null;
-    let entries: ReadonlyMap<string, Uint8Array> | null = null;
+    let entries: PackageEntries | null = null;
     try {
       const result = await readPackage(bytes);
       entries = result.entries;
@@ -171,35 +167,26 @@ export async function renderViewerMode(
     }
 
     const indexEntry = validation.shape.indexEntry ?? 'index.html';
-    const session = ViewerSession.create({
+    closePreview();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'viewer-frame';
+    iframe.title = metadata.name;
+    host.replaceChildren(iframe);
+    dispose = mount(iframe, {
       entries,
       indexEntry,
       filename: metadata.name,
+      bytes,
     });
-    activeWorker = await ensureRuntimeWorker();
-    activeSessionId = session.id;
-    await registerSession(activeWorker, session);
-    const iframe = createPackageIframe({
-      runtimeBase: activeWorker.runtimeBase,
-      sessionId: session.id,
-      indexEntry: session.indexEntry,
-      title: metadata.name,
-    });
-    host.replaceChildren(iframe);
     status.set('Preview loaded.', 'success');
   }
 
-  async function teardownViewerSession(): Promise<void> {
-    if (activeWorker && activeSessionId) {
-      await unregisterSession(activeWorker, activeSessionId);
-    }
-    activeWorker = null;
-    activeSessionId = null;
+  function closePreview(): void {
+    dispose?.();
+    dispose = undefined;
   }
 
-  window.addEventListener('beforeunload', () => {
-    void teardownViewerSession();
-  });
+  window.addEventListener('beforeunload', closePreview);
 }
 
 function isLegacyElpFilename(name: string): boolean {

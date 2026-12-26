@@ -133,20 +133,18 @@ export interface DownloadItemOptions extends GraphRequestOptions {
 }
 
 /**
- * Download the bytes for a DriveItem. Issues a GET against `/content`, which
- * Microsoft Graph answers with a `302` redirect to a short-lived
- * `@microsoft.graph.downloadUrl`. `fetch` transparently follows the redirect.
+ * Read the response body from Graph's /content endpoint. A redirect is optional.
  */
 export async function downloadDriveItem(
   options: DownloadItemOptions,
-): Promise<ArrayBuffer> {
+): Promise<Blob> {
   const url = `${buildItemUrl(options.ref).toString()}/content`;
   const response = await graphFetch(url, {
     method: 'GET',
     token: options.token,
     signal: options.signal,
   });
-  return response.arrayBuffer();
+  return response.blob();
 }
 
 export interface UpdateContentOptions extends GraphRequestOptions {

@@ -6,6 +6,8 @@
  * user uploaded a `.zip` that is not an eXeLearning project.
  */
 
+import type { PackageEntries } from '../../vendor/reader/mount.js';
+
 const ROOT_INDEX_CANDIDATES = ['index.html', 'index.htm'];
 const DIR_HINTS = ['html/', 'content/', 'libs/', 'theme/', 'idevices/'];
 const LEGACY_MARKER_REGEX = /^contentv\d+(?:\.|$)/;
@@ -25,9 +27,7 @@ export interface PackageValidation {
   error?: string;
 }
 
-export function inspectPackage(
-  entries: ReadonlyMap<string, Uint8Array>,
-): PackageShape {
+export function inspectPackage(entries: PackageEntries): PackageShape {
   let indexEntry: string | null = null;
   for (const candidate of ROOT_INDEX_CANDIDATES) {
     if (entries.has(candidate)) {
@@ -58,7 +58,7 @@ export function inspectPackage(
 }
 
 export function validatePackage(
-  entries: ReadonlyMap<string, Uint8Array>,
+  entries: PackageEntries,
   filename = '',
 ): PackageValidation {
   const shape = inspectPackage(entries);
