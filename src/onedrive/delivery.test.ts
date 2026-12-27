@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { downloadDriveItem } from './onedrive-api';
+import { publishElpxThumbnail } from './onedrive-thumbnail';
 import { uploadContent } from './onedrive-upload';
 
 const options = { ref: { itemId: 'demo' }, token: 'graph-only' };
@@ -28,6 +29,23 @@ it('reads a direct content response and uploads up to 4 MiB to Graph', async () 
     'GET',
     'PUT',
   ]);
+});
+
+it('publishes only the thumbnail, with no metadata write on preview', async () => {
+  const request = vi.fn(
+    async (_url: string, _init: RequestInit) => new Response(),
+  );
+  vi.stubGlobal('fetch', request);
+  const entries = new Map<string, Uint8Array>();
+  await publishElpxThumbnail({ ...options, entries });
+  expect(request).not.toHaveBeenCalled();
+  entries.set('screenshot.png', new Uint8Array([1, 2]));
+  await publishElpxThumbnail({ ...options, entries });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toMatch(
+    /demo\/thumbnails\/0\/source\/content$/,
+  );
+  expect(request.mock.calls[0][1].method).toBe('PUT');
 });
 
 it.each([201, 401])(

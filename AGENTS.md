@@ -13,9 +13,9 @@ eXeLearning.
   flow.
 - The "treat `.elpx` as binary, do not unzip" rule has **one** narrow
   exception: extracting `screenshot.png` after a successful save in order to
-  push it as a custom OneDrive thumbnail. The dedicated
-  `src/elpx/zip-extract.ts` reader only walks the central directory and
-  decompresses a single named entry — it never reads `content.xml`,
+  push it as a custom OneDrive thumbnail. The shared reader checks the central
+  directory and decompresses a single named entry for that operation.
+  The editor integration never reads `content.xml`,
   `content.dtd`, anything inside `idevices/`, or any HTML.
 - The app is published at:
   ```text
@@ -162,10 +162,9 @@ eXeLearning.
   - `REQUEST_SAVE` (parent → editor).
   - `SAVE_FILE` (editor → parent): `{ type, requestId, bytes, filename, size }`.
   - `EXELEARNING_EVENT` for change notifications.
-- The v4.0.0 `REQUEST_SAVE` workaround in `editor-boot.ts` patches the
-  bridge so the editor returns bytes via `SAVE_FILE`. Keep the patch until
-  the upstream editor exposes a proper `exportToElpxBlob` /
-  `exportToBytes` API.
+- Use the shared `EmbeddingClient` with the native `REQUEST_SAVE` handler.
+  Confirm the exported revision only after Graph accepts it. Another editor
+  start invalidates the import and requires reopening the requested project.
 
 ## Route conventions
 

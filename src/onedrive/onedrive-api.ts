@@ -8,7 +8,6 @@
  *   - GET /me/drive/items/{id}/content                      (download)
  *   - PUT /me/drive/items/{id}/content                      (small upload, < 4 MB)
  *   - POST /me/drive/items/{parentId}:/{name}:/createUploadSession (upload session for large files)
- *   - PATCH /me/drive/items/{id}                            (metadata update)
  *   - GET /me/drive/items/{id}/children                     (folder listing)
  *
  * Microsoft Graph documentation references:
@@ -137,14 +136,14 @@ export interface DownloadItemOptions extends GraphRequestOptions {
  */
 export async function downloadDriveItem(
   options: DownloadItemOptions,
-): Promise<Blob> {
+): Promise<Response> {
   const url = `${buildItemUrl(options.ref).toString()}/content`;
   const response = await graphFetch(url, {
     method: 'GET',
     token: options.token,
     signal: options.signal,
   });
-  return response.blob();
+  return response;
 }
 
 export interface UpdateContentOptions extends GraphRequestOptions {
@@ -357,25 +356,6 @@ export async function uploadInUploadSession(
     throw new Error('Upload session produced no response.');
   }
   return (await lastResponse.json()) as DriveItem;
-}
-
-export interface UpdateMetadataOptions extends GraphRequestOptions {
-  ref: DriveItemRef;
-  patch: Partial<DriveItem> & Record<string, unknown>;
-}
-
-export async function patchDriveItem(
-  options: UpdateMetadataOptions,
-): Promise<DriveItem> {
-  return parseJson<DriveItem>(
-    await graphFetch(buildItemUrl(options.ref).toString(), {
-      method: 'PATCH',
-      token: options.token,
-      signal: options.signal,
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-      body: JSON.stringify(options.patch),
-    }),
-  );
 }
 
 export interface SetThumbnailOptions extends GraphRequestOptions {

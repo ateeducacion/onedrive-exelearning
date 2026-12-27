@@ -1,17 +1,18 @@
 import {
+  inspectPackage,
   mount,
   type PackageEntries,
   readPackage,
+  readPackageResponse,
   ZipReadError,
 } from '../../vendor/reader/mount.js';
 import { requestAccessToken } from '../auth/msal-token-client';
-import { validatePackage } from '../elpx/package-validator';
 import {
   type DriveItemRef,
   getDriveItemPermissions,
 } from '../onedrive/onedrive-api';
 import { fetchEditableDriveFile } from '../onedrive/onedrive-download';
-import { publishElpxThumbnailFromEntries } from '../onedrive/onedrive-thumbnail';
+import { publishElpxThumbnail } from '../onedrive/onedrive-thumbnail';
 import {
   closeEditor,
   requiredElement,
@@ -79,8 +80,9 @@ export async function renderViewerMode(
     authButton.disabled = true;
     try {
       await openInViewer(false);
-    } catch {
+    } catch (error) {
       if (authButton.hidden) {
+        status.set(formatError(error), 'error');
         return;
       }
       authButton.disabled = false;
@@ -97,7 +99,7 @@ export async function renderViewerMode(
     authButton.hidden = true;
 
     status.set('Fetching OneDrive metadata…');
-    const { metadata, bytes } = await fetchEditableDriveFile({
+    const { metadata, response } = await fetchEditableDriveFile({
       token,
       ref: ctx.ref,
     });
@@ -112,6 +114,7 @@ export async function renderViewerMode(
         'You do not have permission to edit this file in OneDrive.';
     }
 
+    let bytes: Blob | undefined;
     transitionToEditor = async () => {
       status.set('Opening editor…');
       closePreview();
@@ -119,44 +122,34 @@ export async function renderViewerMode(
       setOpenMode('editor');
       await renderEditorMode(root, {
         ref: ctx.ref,
-        prefetched: { metadata, bytes },
+        prefetched: bytes ? { metadata, bytes } : undefined,
       });
     };
 
     status.set('Reading package…');
-    let validation: ReturnType<typeof validatePackage> | null = null;
-    let entries: PackageEntries | null = null;
+    let entries: PackageEntries | undefined;
+    let indexEntry: string | null = null;
+    let legacy = isLegacyElp;
+    let message = 'The file could not be read as a valid eXeLearning package.';
     try {
-      const result = await readPackage(bytes);
-      entries = result.entries;
-      validation = validatePackage(entries, metadata.name);
+      bytes = await readPackageResponse(response);
+      ({ entries } = await readPackage(bytes));
+      ({ indexEntry, legacy } = inspectPackage(entries, metadata.name));
+      message = 'The package does not contain an index.html.';
+      void publishElpxThumbnail({ token, ref: ctx.ref, entries });
     } catch (error) {
-      if (!(error instanceof ZipReadError)) {
-        throw error;
+      if (!(error instanceof ZipReadError)) throw error;
+      if (error.code === 'PACKAGE_TOO_LARGE') {
+        message = 'The package is too large to preview.';
       }
-      validation = validatePackageFallback(metadata.name);
     }
 
-    if (entries) {
-      // Backfill on first open: push a custom thumbnail when one is available.
-      void publishElpxThumbnailFromEntries({
-        token,
-        ref: ctx.ref,
-        entries,
-      });
-    }
-
-    if (!validation?.valid || !entries) {
-      const legacy = validation?.legacy ?? isLegacyElp;
-      const message =
-        validation?.error ??
-        (legacy
-          ? 'This file is from an older version of eXeLearning and cannot be previewed.'
-          : 'The package could not be read.');
+    if (!indexEntry || !entries || !bytes) {
       if (legacy) {
         renderLegacyCard(host, {
           filename: metadata.name,
-          message: `${message} Click Edit to open it in the editor.`,
+          message:
+            'This file is from an older version of eXeLearning and cannot be previewed. Click Edit to open it in the editor.',
         });
         status.set('Legacy file — click Edit to migrate it.', 'warning');
       } else {
@@ -166,7 +159,6 @@ export async function renderViewerMode(
       return;
     }
 
-    const indexEntry = validation.shape.indexEntry ?? 'index.html';
     closePreview();
     const iframe = document.createElement('iframe');
     iframe.className = 'viewer-frame';
@@ -192,24 +184,4 @@ export async function renderViewerMode(
 function isLegacyElpFilename(name: string): boolean {
   const lower = name.toLowerCase();
   return lower.endsWith('.elp') && !lower.endsWith('.elpx');
-}
-
-function validatePackageFallback(
-  filename: string,
-): ReturnType<typeof validatePackage> {
-  const isLegacyByExtension = filename.toLowerCase().endsWith('.elp');
-  return {
-    valid: false,
-    legacy: isLegacyByExtension,
-    shape: {
-      indexEntry: null,
-      hasContentXml: false,
-      hasScreenshot: false,
-      hintCount: 0,
-      legacyMarker: null,
-    },
-    error: isLegacyByExtension
-      ? 'This file is from an older version of eXeLearning and cannot be previewed.'
-      : 'The file could not be read as a valid eXeLearning package.',
-  };
 }

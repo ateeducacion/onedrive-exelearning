@@ -9,7 +9,7 @@ import {
 export async function fetchEditableDriveFile(options: {
   token: string;
   ref: DriveItemRef;
-}): Promise<{ metadata: DriveItem; bytes: Blob }> {
+}): Promise<{ metadata: DriveItem; response: Response }> {
   const metadata = await getDriveItem({
     token: options.token,
     ref: options.ref,
@@ -20,9 +20,9 @@ export async function fetchEditableDriveFile(options: {
       `Microsoft OneDrive does not allow downloading "${metadata.name}".`,
     );
   }
-  const bytes = await downloadDriveItem({
+  const response = await downloadDriveItem({
     token: options.token,
     ref: options.ref,
   });
-  return { metadata, bytes };
+  return { metadata, response };
 }
