@@ -1,4 +1,5 @@
 import { StaticEditorFrame } from '../../vendor/reader/EmbeddingClient.js';
+import { fileResponse } from '../../vendor/reader/package-reader.min.js';
 import { requestAccessToken } from '../auth/msal-token-client';
 import { APP_BASE_URL, EDITOR_INDEX_PATH, ELPX_MIME_TYPE } from '../config';
 import {
@@ -77,26 +78,18 @@ export async function renderEditorMode(
     });
     openButton.hidden = true;
 
-    let metadata: DriveItem;
-    let bytes: Blob | Response;
-    if (ctx.prefetched) {
-      ({ metadata, bytes } = ctx.prefetched);
-    } else {
-      status.set('Fetching OneDrive metadata…');
-      const fetched = await fetchEditableDriveFile({
-        token,
-        ref: ctx.ref,
-      });
-      metadata = fetched.metadata;
-      bytes = fetched.response;
-    }
+    const cached = ctx.prefetched;
+    if (!cached) status.set('Fetching OneDrive metadata…');
+    const { metadata, response } = cached
+      ? { metadata: cached.metadata, response: fileResponse(cached.bytes) }
+      : await fetchEditableDriveFile({ token, ref: ctx.ref });
 
     await openEditor(
       root,
       status,
       token,
       metadata,
-      await bytes.arrayBuffer(),
+      await response.arrayBuffer(),
       ctx.ref.driveId,
     );
   }

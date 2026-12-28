@@ -6,4 +6,5 @@ export class ZipReadError extends Error {
 export function readPackage(archive: Blob | ArrayBuffer, limits?: undefined, onlyPath?: string): Promise<{ entries: PackageEntries; totalUncompressedBytes: number }>;
 export function inspectPackage(entries: PackageEntries, filename?: string): { indexEntry: string | null; legacy: boolean };
 export function readPackageResponse(response: Response): Promise<Blob>;
+export function fileResponse(file: Blob): Response;
 export function mountPackage(frame: HTMLIFrameElement, input: { entries: PackageEntries; indexEntry: string; filename: string; bytes?: Blob | ArrayBuffer }, options: { child: string }): () => void;
