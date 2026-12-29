@@ -47,7 +47,6 @@ eXeLearning.
   REST API (`api.onedrive.com`).
 - Relevant Microsoft Graph reference areas:
   - `driveItem` resource and CRUD operations.
-  - `driveItem: createUploadSession` for large uploads.
   - `thumbnailSet` and custom thumbnails.
   - Microsoft Graph permissions reference for delegated scopes.
   - Microsoft Graph throttling and retry guidance.
@@ -127,8 +126,8 @@ eXeLearning.
   Authorization: Bearer <token>
   ```
 - Download `.elpx` content with `GET /me/drive/items/{id}/content`.
-- Update existing files with `PUT /me/drive/items/{id}/content` for sizes
-  ≤ 4 MB, or with a `createUploadSession` upload for larger files.
+- Update existing files with `PUT /me/drive/items/{id}/content`. Graph
+  accepts files up to 250 MB this way; larger files are refused.
 - Before saving, fetch metadata again and compare `cTag`, `eTag`, or
   `lastModifiedDateTime` with the open snapshot.
 - If the remote file changed, show overwrite, save as copy, and cancel
