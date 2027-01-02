@@ -11,12 +11,13 @@ eXeLearning.
 - This project is a **static Vite + TypeScript web app**. Do not add a
   backend, server-side session storage, server-side secrets, or refresh-token
   flow.
-- The "treat `.elpx` as binary, do not unzip" rule has **one** narrow
-  exception: extracting `screenshot.png` after a successful save in order to
-  push it as a custom OneDrive thumbnail. The shared reader checks the central
-  directory and decompresses a single named entry for that operation.
-  The editor integration never reads `content.xml`,
-  `content.dtd`, anything inside `idevices/`, or any HTML.
+- Packages are **read, never rewritten**. The shared reader in
+  `vendor/reader/` opens an `.elpx` in two places:
+  - The preview (`src/pages/open-viewer.ts`) reads every entry, within the
+    reader's limits, and mounts the package in an opaque, sandboxed iframe. It
+    only needs `index.html`.
+  - `src/onedrive/onedrive-thumbnail.ts` takes `screenshot.png` to push it as
+    the OneDrive thumbnail. After a save it reads only that entry.
 - The app is published at:
   ```text
   https://exelearning.github.io/onedrive-exelearning/
@@ -32,8 +33,12 @@ eXeLearning.
   Microsoft identity platform using PKCE.
 - Use English for source code, identifiers, comments, documentation, and
   first-version UI strings.
-- Keep `.elpx` files as **binary files**. Do not inspect, parse, patch,
-  unzip, regenerate, or edit internals such as `content.xml`.
+- Saving is a passthrough: the bytes the editor exports go to OneDrive
+  unchanged. Do not parse, patch or regenerate `content.xml`.
+- Package content is untrusted. The shared reader checks entry paths and size
+  limits and sets the iframe sandbox. Do not edit the copied files in
+  `vendor/reader/`: CI checks them against `SHA256SUMS`, and
+  `vendor/reader/README.md` explains how to update them.
 - Do not implement a new editor. The editor is the existing eXeLearning
   static editor installed under `public/editor/`.
 - Do not commit downloaded or built editor files. `public/editor/` should
@@ -64,6 +69,7 @@ eXeLearning.
 - Before submitting changes, run:
   ```sh
   npm ci
+  npm run ci          # Biome lint + format, as CI runs it (npm run check:fix applies fixes)
   npm run typecheck
   npm test
   npm run build
@@ -172,7 +178,8 @@ eXeLearning.
   - "Sign in with Microsoft" button
   - OneDrive picker button (enabled after sign-in)
   - editor installation diagnostics
-- `/open` opens a OneDrive item by `itemId` (and optional `driveId`).
+- `/open` opens a OneDrive item by `itemId` (and optional `driveId`). It shows
+  the preview; `&mode=editor` goes straight to the editor.
 - `/create` creates a new `.elpx` in `folderId` (or the user's drive root).
 
 ## Repository structure
@@ -183,11 +190,12 @@ eXeLearning.
 ├── LICENSE
 ├── Makefile
 ├── package.json
+├── biome.json
 ├── vite.config.ts
 ├── index.html
 ├── .env.example
-├── .github/workflows/deploy.yml
-├── vendor/reader/
+├── .github/workflows/        # ci.yml, deploy.yml, check-editor-releases.yml
+├── vendor/reader/            # shared reader, editor client and media scripts (copied)
 ├── public/
 │   ├── auth-callback.html
 │   ├── editor/
@@ -197,11 +205,10 @@ eXeLearning.
 └── src/
     ├── main.ts
     ├── config.ts
-    ├── pages/
-    ├── auth/
-    ├── onedrive/
-    ├── editor/
-    ├── elpx/
+    ├── pages/                # one module per route; open.ts picks viewer or editor
+    ├── auth/                 # PKCE and token client
+    ├── onedrive/             # Graph client, picker, download, upload, thumbnail
+    ├── elpx/                 # package validation test
     └── ui/
 ```
 
