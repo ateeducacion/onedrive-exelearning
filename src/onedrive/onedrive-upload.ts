@@ -1,13 +1,11 @@
 import { ELPX_MIME_TYPE } from '../config';
 import {
   createDriveItem,
-  createUploadSession,
   type DriveItem,
   type DriveItemRef,
   GraphApiError,
   getDriveItem,
   putItemContent,
-  uploadInUploadSession,
 } from './onedrive-api';
 import {
   hasRemoteRevisionChanged,
@@ -15,8 +13,6 @@ import {
 } from './onedrive-state';
 
 export type SaveConflictResolution = 'overwrite' | 'copy' | 'cancel';
-
-const SIMPLE_UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024;
 
 export async function saveDriveFile(options: {
   token: string;
@@ -55,37 +51,11 @@ export async function saveDriveFile(options: {
     }
   }
 
-  return uploadContent({
+  return putItemContent({
     token: options.token,
     ref,
     bytes: options.bytes,
     mimeType: ELPX_MIME_TYPE,
-  });
-}
-
-export async function uploadContent(options: {
-  token: string;
-  ref: DriveItemRef;
-  bytes: ArrayBuffer;
-  mimeType?: string;
-}): Promise<DriveItem> {
-  if (options.bytes.byteLength <= SIMPLE_UPLOAD_LIMIT_BYTES) {
-    return putItemContent({
-      token: options.token,
-      ref: options.ref,
-      bytes: options.bytes,
-      mimeType: options.mimeType,
-    });
-  }
-  const session = await createUploadSession({
-    token: options.token,
-    ref: options.ref,
-    fileSize: options.bytes.byteLength,
-    conflictBehavior: 'replace',
-  });
-  return uploadInUploadSession({
-    uploadUrl: session.uploadUrl,
-    bytes: options.bytes,
   });
 }
 

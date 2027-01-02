@@ -6,9 +6,7 @@
  *   - GET /me/drive/items/{id}                              (metadata)
  *   - GET /drives/{driveId}/items/{id}                      (metadata, shared)
  *   - GET /me/drive/items/{id}/content                      (download)
- *   - PUT /me/drive/items/{id}/content                      (small upload, < 4 MB)
- *   - POST /me/drive/items/{parentId}:/{name}:/createUploadSession (upload session for large files)
- *   - PATCH /me/drive/items/{id}                            (metadata update)
+ *   - PUT /me/drive/items/{id}/content                      (simple upload, up to 250 MB)
  *   - GET /me/drive/items/{id}/children                     (folder listing)
  *
  * Microsoft Graph documentation references:
@@ -16,7 +14,6 @@
  *   - https://learn.microsoft.com/graph/api/driveitem-get
  *   - https://learn.microsoft.com/graph/api/driveitem-get-content
  *   - https://learn.microsoft.com/graph/api/driveitem-put-content
- *   - https://learn.microsoft.com/graph/api/driveitem-createuploadsession
  *   - https://learn.microsoft.com/graph/api/driveitem-update
  *   - https://learn.microsoft.com/graph/api/driveitem-list-children
  *   - https://learn.microsoft.com/graph/throttling
@@ -133,20 +130,18 @@ export interface DownloadItemOptions extends GraphRequestOptions {
 }
 
 /**
- * Download the bytes for a DriveItem. Issues a GET against `/content`, which
- * Microsoft Graph answers with a `302` redirect to a short-lived
- * `@microsoft.graph.downloadUrl`. `fetch` transparently follows the redirect.
+ * Read the response body from Graph's /content endpoint. A redirect is optional.
  */
 export async function downloadDriveItem(
   options: DownloadItemOptions,
-): Promise<ArrayBuffer> {
+): Promise<Response> {
   const url = `${buildItemUrl(options.ref).toString()}/content`;
   const response = await graphFetch(url, {
     method: 'GET',
     token: options.token,
     signal: options.signal,
   });
-  return response.arrayBuffer();
+  return response;
 }
 
 export interface UpdateContentOptions extends GraphRequestOptions {
@@ -157,9 +152,7 @@ export interface UpdateContentOptions extends GraphRequestOptions {
 
 /**
  * Replace the bytes of an existing DriveItem using a simple PUT to `/content`.
- * Suitable for the typical `.elpx` sizes the editor produces. For uploads
- * larger than 4 MB callers should use {@link createUploadSession} +
- * {@link uploadInUploadSession}.
+ * Graph accepts files up to {@link MAX_UPLOAD_BYTES} this way.
  */
 export async function putItemContent(
   options: UpdateContentOptions,
@@ -273,111 +266,6 @@ export async function listDriveChildren(
     }),
   );
   return { value: result.value, nextLink: result['@odata.nextLink'] };
-}
-
-export interface UploadSessionOptions extends GraphRequestOptions {
-  ref: DriveItemRef;
-  fileSize: number;
-  conflictBehavior?: 'fail' | 'replace' | 'rename';
-}
-
-export interface UploadSession {
-  uploadUrl: string;
-  expirationDateTime?: string;
-}
-
-/**
- * Create a Microsoft Graph upload session for an existing item. The caller can
- * then PUT byte ranges to `uploadUrl` to perform a chunked upload.
- *
- * https://learn.microsoft.com/graph/api/driveitem-createuploadsession
- */
-export async function createUploadSession(
-  options: UploadSessionOptions,
-): Promise<UploadSession> {
-  const url = `${buildItemUrl(options.ref).toString()}/createUploadSession`;
-  const body = {
-    item: {
-      '@microsoft.graph.conflictBehavior':
-        options.conflictBehavior ?? 'replace',
-    },
-  };
-  return parseJson<UploadSession>(
-    await graphFetch(url, {
-      method: 'POST',
-      token: options.token,
-      signal: options.signal,
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-      body: JSON.stringify(body),
-    }),
-  );
-}
-
-export interface UploadInSessionOptions {
-  uploadUrl: string;
-  bytes: ArrayBuffer | Uint8Array;
-  chunkSize?: number;
-  signal?: AbortSignal;
-}
-
-const DEFAULT_CHUNK_SIZE = 5 * 320 * 1024; // ~1.6 MB, must be multiple of 320 KiB.
-
-export async function uploadInUploadSession(
-  options: UploadInSessionOptions,
-): Promise<DriveItem> {
-  const bytes =
-    options.bytes instanceof Uint8Array
-      ? options.bytes
-      : new Uint8Array(options.bytes);
-  const total = bytes.byteLength;
-  const chunkSize = options.chunkSize ?? DEFAULT_CHUNK_SIZE;
-
-  let offset = 0;
-  let lastResponse: Response | null = null;
-  while (offset < total) {
-    const end = Math.min(offset + chunkSize, total);
-    const slice = bytes.subarray(offset, end);
-    const headers = new Headers();
-    headers.set('Content-Length', String(slice.byteLength));
-    headers.set('Content-Range', `bytes ${offset}-${end - 1}/${total}`);
-    const chunkBody = slice.buffer.slice(
-      slice.byteOffset,
-      slice.byteOffset + slice.byteLength,
-    ) as ArrayBuffer;
-    lastResponse = await fetch(options.uploadUrl, {
-      method: 'PUT',
-      headers,
-      body: chunkBody,
-      signal: options.signal,
-    });
-    if (!lastResponse.ok && lastResponse.status !== 202) {
-      throw await readGraphError(lastResponse);
-    }
-    offset = end;
-  }
-  if (!lastResponse) {
-    throw new Error('Upload session produced no response.');
-  }
-  return (await lastResponse.json()) as DriveItem;
-}
-
-export interface UpdateMetadataOptions extends GraphRequestOptions {
-  ref: DriveItemRef;
-  patch: Partial<DriveItem> & Record<string, unknown>;
-}
-
-export async function patchDriveItem(
-  options: UpdateMetadataOptions,
-): Promise<DriveItem> {
-  return parseJson<DriveItem>(
-    await graphFetch(buildItemUrl(options.ref).toString(), {
-      method: 'PATCH',
-      token: options.token,
-      signal: options.signal,
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-      body: JSON.stringify(options.patch),
-    }),
-  );
 }
 
 export interface SetThumbnailOptions extends GraphRequestOptions {
@@ -546,7 +434,20 @@ async function parseJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
+// Graph's simple upload takes files up to 250 MB with the Graph token alone:
+// https://learn.microsoft.com/graph/api/driveitem-put-content
+// TODO: investigate chunked uploads for larger files. An upload session
+// returns a storage URL that, from April 1, 2027, needs a SharePoint token on
+// every chunk instead of carrying its own credentials.
+export const MAX_UPLOAD_BYTES = 250_000_000;
+
 function normalizeBody(content: ArrayBuffer | Uint8Array | Blob): BodyInit {
+  const size = content instanceof Blob ? content.size : content.byteLength;
+  if (size > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `OneDrive saves are limited to 250 MB. This file is ${Math.ceil(size / 1_000_000)} MB.`,
+    );
+  }
   if (content instanceof Uint8Array) {
     return content.slice().buffer as ArrayBuffer;
   }

@@ -11,13 +11,13 @@ eXeLearning.
 - This project is a **static Vite + TypeScript web app**. Do not add a
   backend, server-side session storage, server-side secrets, or refresh-token
   flow.
-- Packages are **read, never rewritten**. Two places open an `.elpx`:
-  - The preview (`src/elpx/zip-reader.ts`) extracts it in the browser with
-    `fflate`, within limits on compressed size, entry count and decompressed
-    size. The Service Worker (`public/runtime/sw.js`) serves the entries to a
-    sandboxed iframe. It only needs `index.html`.
-  - `src/elpx/zip-extract.ts` reads the single entry `screenshot.png` after a
-    save, to push it as the OneDrive thumbnail.
+- Packages are **read, never rewritten**. The shared reader in
+  `vendor/reader/` opens an `.elpx` in two places:
+  - The preview (`src/pages/open-viewer.ts`) reads every entry, within the
+    reader's limits, and mounts the package in an opaque, sandboxed iframe. It
+    only needs `index.html`.
+  - `src/onedrive/onedrive-thumbnail.ts` takes `screenshot.png` to push it as
+    the OneDrive thumbnail. After a save it reads only that entry.
 - The app is published at:
   ```text
   https://exelearning.github.io/onedrive-exelearning/
@@ -35,9 +35,10 @@ eXeLearning.
   first-version UI strings.
 - Saving is a passthrough: the bytes the editor exports go to OneDrive
   unchanged. Do not parse, patch or regenerate `content.xml`.
-- Package content is untrusted. Every entry path goes through
-  `normalizeEntryPath` (`src/elpx/paths.ts`); keep the limits in
-  `zip-reader.ts` and the sandbox in `iframe-renderer.ts`.
+- Package content is untrusted. The shared reader checks entry paths and size
+  limits and sets the iframe sandbox. Do not edit the copied files in
+  `vendor/reader/`: CI checks them against `SHA256SUMS`, and
+  `vendor/reader/README.md` explains how to update them.
 - Do not implement a new editor. The editor is the existing eXeLearning
   static editor installed under `public/editor/`.
 - Do not commit downloaded or built editor files. `public/editor/` should
@@ -51,7 +52,6 @@ eXeLearning.
   REST API (`api.onedrive.com`).
 - Relevant Microsoft Graph reference areas:
   - `driveItem` resource and CRUD operations.
-  - `driveItem: createUploadSession` for large uploads.
   - `thumbnailSet` and custom thumbnails.
   - Microsoft Graph permissions reference for delegated scopes.
   - Microsoft Graph throttling and retry guidance.
@@ -132,8 +132,8 @@ eXeLearning.
   Authorization: Bearer <token>
   ```
 - Download `.elpx` content with `GET /me/drive/items/{id}/content`.
-- Update existing files with `PUT /me/drive/items/{id}/content` for sizes
-  ≤ 4 MB, or with a `createUploadSession` upload for larger files.
+- Update existing files with `PUT /me/drive/items/{id}/content`. Graph
+  accepts files up to 250 MB this way; larger files are refused.
 - Before saving, fetch metadata again and compare `cTag`, `eTag`, or
   `lastModifiedDateTime` with the open snapshot.
 - If the remote file changed, show overwrite, save as copy, and cancel
@@ -167,10 +167,9 @@ eXeLearning.
   - `REQUEST_SAVE` (parent → editor).
   - `SAVE_FILE` (editor → parent): `{ type, requestId, bytes, filename, size }`.
   - `EXELEARNING_EVENT` for change notifications.
-- The v4.0.0 `REQUEST_SAVE` workaround in `editor-boot.ts` patches the
-  bridge so the editor returns bytes via `SAVE_FILE`. Keep the patch until
-  the upstream editor exposes a proper `exportToElpxBlob` /
-  `exportToBytes` API.
+- Use the shared `EmbeddingClient` with the native `REQUEST_SAVE` handler.
+  Confirm the exported revision only after Graph accepts it. Another editor
+  start invalidates the import and requires reopening the requested project.
 
 ## Route conventions
 
@@ -196,12 +195,12 @@ eXeLearning.
 ├── index.html
 ├── .env.example
 ├── .github/workflows/        # ci.yml, deploy.yml, check-editor-releases.yml
+├── vendor/reader/            # shared reader, editor client and media scripts (copied)
 ├── public/
 │   ├── auth-callback.html
 │   ├── editor/
 │   ├── templates/
 │   │   └── blank.elpx
-│   ├── runtime/sw.js
 │   └── icons/
 └── src/
     ├── main.ts
@@ -209,9 +208,7 @@ eXeLearning.
     ├── pages/                # one module per route; open.ts picks viewer or editor
     ├── auth/                 # PKCE and token client
     ├── onedrive/             # Graph client, picker, download, upload, thumbnail
-    ├── editor/               # editor iframe and postMessage protocol
-    ├── elpx/                 # package reading, validation, viewer session
-    ├── sw/                   # Service Worker client
+    ├── elpx/                 # package validation test
     └── ui/
 ```
 

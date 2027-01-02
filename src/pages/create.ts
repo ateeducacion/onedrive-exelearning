@@ -1,6 +1,5 @@
 import { requestAccessToken } from '../auth/msal-token-client';
 import { BLANK_TEMPLATE_PATH, ELPX_MIME_TYPE } from '../config';
-import { EditorFrame } from '../editor/editor-frame';
 import {
   createDriveItem,
   type DriveItemRef,
@@ -8,19 +7,15 @@ import {
 } from '../onedrive/onedrive-api';
 import {
   type OneDriveCreateState,
-  type OpenedDriveFileSnapshot,
   parseOneDriveStateFromParams,
 } from '../onedrive/onedrive-state';
-import { publishElpxThumbnail } from '../onedrive/onedrive-thumbnail';
-import { saveDriveFile } from '../onedrive/onedrive-upload';
-import { confirmOverwriteRemoteChange, SavingModal } from '../ui/dialogs';
 import {
   closeEditor,
   renderEditorPage,
   requiredElement,
-  setEditorTitle,
 } from '../ui/editor-shell';
 import { formatError, StatusView } from '../ui/status';
+import { openEditor } from './open-editor';
 
 export async function renderCreate(root: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.search);
@@ -33,7 +28,6 @@ export async function renderCreate(root: HTMLElement): Promise<void> {
 
   renderEditorPage(root, 'Connecting to Microsoft OneDrive…');
   const status = new StatusView(requiredElement(root, '#status'));
-  const saveButton = requiredElement(root, '#save-drive') as HTMLButtonElement;
   const openButton = requiredElement(
     root,
     '#authorize-open',
@@ -42,7 +36,6 @@ export async function renderCreate(root: HTMLElement): Promise<void> {
     root,
     '#back-to-drive',
   ) as HTMLButtonElement;
-  const savingModal = new SavingModal();
 
   openButton.textContent = 'Authorize and create';
   closeButton.addEventListener('click', () => closeEditor());
@@ -61,8 +54,9 @@ export async function renderCreate(root: HTMLElement): Promise<void> {
     openButton.disabled = true;
     try {
       await createInDrive(false);
-    } catch {
+    } catch (error) {
       if (openButton.hidden) {
+        status.set(formatError(error), 'error');
         return;
       }
       openButton.disabled = false;
@@ -83,7 +77,6 @@ export async function renderCreate(root: HTMLElement): Promise<void> {
     if (!templateResponse.ok) {
       throw new Error(`Blank template is missing at ${BLANK_TEMPLATE_PATH}.`);
     }
-    const driveBytes = await templateResponse.clone().arrayBuffer();
     const editorBytes = await templateResponse.arrayBuffer();
 
     status.set('Creating OneDrive file…');
@@ -96,88 +89,20 @@ export async function renderCreate(root: HTMLElement): Promise<void> {
       token,
       parent,
       name: filename,
-      bytes: driveBytes,
+      bytes: editorBytes,
       mimeType: ELPX_MIME_TYPE,
       conflictBehavior: 'rename',
     });
 
-    const snapshot: OpenedDriveFileSnapshot = {
-      itemId: created.id,
-      driveId: created.parentReference?.driveId,
-      name: created.name,
-      eTag: created.eTag,
-      cTag: created.cTag,
-      lastModifiedDateTime: created.lastModifiedDateTime,
-      canEdit: true,
-    };
-    setEditorTitle(root, created.name);
-
-    status.set('Loading eXeLearning editor…');
-    const editor = new EditorFrame(requiredElement(root, '#editor-host'), {
-      hideUI: { fileMenu: true, saveButton: true, userMenu: true },
-    });
-    let dirty = false;
-    editor.onMessage(message => {
-      if (
-        message.type === 'EXELEARNING_EVENT' &&
-        (message as { event?: string }).event === 'PROJECT_DIRTY'
-      ) {
-        dirty = true;
-        status.set('Unsaved changes.', 'warning');
-      }
-      if (message.type === 'REQUEST_SAVE') {
-        void save();
-      }
-    });
-
-    await editor.load();
-    await editor.openFile({ bytes: editorBytes, filename: created.name });
-    saveButton.disabled = false;
-    status.set('Created.', 'success');
-    saveButton.addEventListener('click', () => void save());
-
-    async function save(): Promise<void> {
-      try {
-        saveButton.disabled = true;
-        savingModal.showSaving();
-        status.set('Requesting updated .elpx from the editor…');
-        const savePayload = await editor.requestSave();
-        status.set('Checking for remote changes…');
-        const saved = await saveDriveFile({
-          token,
-          snapshot,
-          bytes: savePayload.bytes,
-          resolveConflict: () => confirmOverwriteRemoteChange(snapshot.name),
-        });
-        if (!saved) {
-          status.set('Save cancelled.', 'warning');
-          savingModal.hide();
-          return;
-        }
-        snapshot.eTag = saved.eTag;
-        snapshot.cTag = saved.cTag;
-        snapshot.lastModifiedDateTime = saved.lastModifiedDateTime;
-        dirty = false;
-        status.set('Saved to OneDrive.', 'success');
-        savingModal.hide();
-        void publishElpxThumbnail({
-          token,
-          ref: { itemId: snapshot.itemId, driveId: snapshot.driveId },
-          bytes: savePayload.bytes,
-        });
-      } catch (error) {
-        savingModal.showError(formatError(error));
-        status.set(formatError(error), 'error');
-      } finally {
-        saveButton.disabled = false;
-      }
-    }
-
-    window.addEventListener('beforeunload', event => {
-      if (dirty) {
-        event.preventDefault();
-      }
-    });
+    await openEditor(
+      root,
+      status,
+      token,
+      created,
+      editorBytes,
+      parent.driveId,
+      true,
+    );
   }
 }
 

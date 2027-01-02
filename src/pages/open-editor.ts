@@ -1,6 +1,7 @@
+import { StaticEditorFrame } from '../../vendor/reader/EmbeddingClient.js';
+import { fileResponse } from '../../vendor/reader/package-reader.min.js';
 import { requestAccessToken } from '../auth/msal-token-client';
-import { ELPX_MIME_TYPE } from '../config';
-import { EditorFrame } from '../editor/editor-frame';
+import { APP_BASE_URL, EDITOR_INDEX_PATH, ELPX_MIME_TYPE } from '../config';
 import {
   createDriveItem,
   type DriveItem,
@@ -11,11 +12,7 @@ import { fetchEditableDriveFile } from '../onedrive/onedrive-download';
 import type { OpenedDriveFileSnapshot } from '../onedrive/onedrive-state';
 import { publishElpxThumbnail } from '../onedrive/onedrive-thumbnail';
 import { saveDriveFile } from '../onedrive/onedrive-upload';
-import {
-  confirmOverwriteRemoteChange,
-  SavingModal,
-  showError,
-} from '../ui/dialogs';
+import { confirmOverwriteRemoteChange, SavingModal } from '../ui/dialogs';
 import {
   closeEditor,
   renderEditorPage,
@@ -28,7 +25,7 @@ export interface EditorModeContext {
   ref: DriveItemRef;
   prefetched?: {
     metadata: DriveItem;
-    bytes: ArrayBuffer;
+    bytes: Blob;
   };
 }
 
@@ -38,7 +35,6 @@ export async function renderEditorMode(
 ): Promise<void> {
   renderEditorPage(root, 'Connecting to Microsoft OneDrive…');
   const status = new StatusView(requiredElement(root, '#status'));
-  const saveButton = requiredElement(root, '#save-drive') as HTMLButtonElement;
   const openButton = requiredElement(
     root,
     '#authorize-open',
@@ -47,7 +43,6 @@ export async function renderEditorMode(
     root,
     '#back-to-drive',
   ) as HTMLButtonElement;
-  const savingModal = new SavingModal();
 
   closeButton.addEventListener('click', () => closeEditor());
 
@@ -65,8 +60,9 @@ export async function renderEditorMode(
     openButton.disabled = true;
     try {
       await openFromDrive(false);
-    } catch {
+    } catch (error) {
       if (openButton.hidden) {
+        status.set(formatError(error), 'error');
         return;
       }
       openButton.disabled = false;
@@ -82,175 +78,179 @@ export async function renderEditorMode(
     });
     openButton.hidden = true;
 
-    let metadata: DriveItem;
-    let bytes: ArrayBuffer;
-    if (ctx.prefetched) {
-      ({ metadata, bytes } = ctx.prefetched);
-    } else {
-      status.set('Fetching OneDrive metadata…');
-      const fetched = await fetchEditableDriveFile({
-        token,
-        ref: ctx.ref,
-      });
-      metadata = fetched.metadata;
-      bytes = fetched.bytes;
-    }
+    const cached = ctx.prefetched;
+    if (!cached) status.set('Fetching OneDrive metadata…');
+    const { metadata, response } = cached
+      ? { metadata: cached.metadata, response: fileResponse(cached.bytes) }
+      : await fetchEditableDriveFile({ token, ref: ctx.ref });
 
-    const isLegacyElp = isLegacyElpFilename(metadata.name);
-    const permissions = getDriveItemPermissions(metadata);
-    const canEdit = isLegacyElp ? true : permissions.canEdit;
-    const targetName = isLegacyElp
-      ? convertElpToElpxName(metadata.name)
-      : metadata.name;
-    const parentRef: DriveItemRef | undefined = metadata.parentReference?.id
-      ? {
-          itemId: metadata.parentReference.id,
-          driveId: metadata.parentReference.driveId,
-        }
-      : undefined;
-
-    let snapshot: OpenedDriveFileSnapshot | null = isLegacyElp
-      ? null
-      : {
-          itemId: metadata.id,
-          driveId: metadata.parentReference?.driveId,
-          name: metadata.name,
-          eTag: metadata.eTag,
-          cTag: metadata.cTag,
-          lastModifiedDateTime: metadata.lastModifiedDateTime,
-          canEdit,
-        };
-
-    setEditorTitle(root, targetName);
-
-    status.set('Loading eXeLearning editor…');
-    const editor = new EditorFrame(requiredElement(root, '#editor-host'), {
-      hideUI: { fileMenu: true, saveButton: true, userMenu: true },
-    });
-    let dirty = false;
-    editor.onMessage(message => {
-      if (
-        message.type === 'EXELEARNING_EVENT' &&
-        (message as { event?: string }).event === 'PROJECT_DIRTY'
-      ) {
-        dirty = true;
-        status.set('Unsaved changes.', 'warning');
-      }
-      if (message.type === 'REQUEST_SAVE' && canEdit) {
-        void save();
-      }
-    });
-
-    await editor.load();
-    status.set('Opening…');
-    await editor.openFile({ bytes, filename: metadata.name });
-    if (isLegacyElp) {
-      status.set(
-        'Opened legacy file. Saving will create a new .elpx in the same folder.',
-        'warning',
-      );
-    } else {
-      status.set(
-        canEdit ? 'Opened.' : 'Opened in read-only mode.',
-        canEdit ? 'success' : 'warning',
-      );
-    }
-    saveButton.disabled = !canEdit;
-    saveButton.addEventListener('click', () => void save());
-
-    async function save(): Promise<void> {
-      if (!canEdit) {
-        showError('This OneDrive file is read-only and cannot be overwritten.');
-        return;
-      }
-      try {
-        saveButton.disabled = true;
-        savingModal.showSaving();
-        status.set('Requesting updated .elpx from the editor…');
-        const savePayload = await editor.requestSave();
-
-        if (snapshot === null) {
-          // Legacy .elp first-save: create a fresh .elpx alongside the original.
-          if (!parentRef) {
-            throw new Error(
-              'Cannot create the new .elpx: the OneDrive parent folder is unknown.',
-            );
-          }
-          status.set('Creating in OneDrive…');
-          const created = await createDriveItem({
-            token,
-            parent: parentRef,
-            name: targetName,
-            bytes: savePayload.bytes,
-            mimeType: ELPX_MIME_TYPE,
-            conflictBehavior: 'rename',
-          });
-          snapshot = {
-            itemId: created.id,
-            driveId: created.parentReference?.driveId,
-            name: created.name,
-            eTag: created.eTag,
-            cTag: created.cTag,
-            lastModifiedDateTime: created.lastModifiedDateTime,
-            canEdit: true,
-          };
-          replaceItemIdInUrl(created.id);
-          setEditorTitle(root, created.name);
-        } else {
-          status.set('Checking for remote changes…');
-          const currentSnapshot = snapshot;
-          const saved = await saveDriveFile({
-            token,
-            snapshot: currentSnapshot,
-            bytes: savePayload.bytes,
-            resolveConflict: () =>
-              confirmOverwriteRemoteChange(currentSnapshot.name),
-          });
-          if (!saved) {
-            status.set('Save cancelled.', 'warning');
-            savingModal.hide();
-            return;
-          }
-          currentSnapshot.eTag = saved.eTag;
-          currentSnapshot.cTag = saved.cTag;
-          currentSnapshot.lastModifiedDateTime = saved.lastModifiedDateTime;
-        }
-
-        dirty = false;
-        status.set('Saved to OneDrive.', 'success');
-        savingModal.hide();
-        void publishElpxThumbnail({
-          token,
-          ref: { itemId: snapshot.itemId, driveId: snapshot.driveId },
-          bytes: savePayload.bytes,
-        });
-      } catch (error) {
-        savingModal.showError(formatError(error));
-        status.set(formatError(error), 'error');
-      } finally {
-        saveButton.disabled = !canEdit;
-      }
-    }
-
-    window.addEventListener('beforeunload', event => {
-      if (dirty) {
-        event.preventDefault();
-      }
-    });
+    await openEditor(
+      root,
+      status,
+      token,
+      metadata,
+      await response.arrayBuffer(),
+      ctx.ref.driveId,
+    );
   }
 }
 
-function isLegacyElpFilename(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower.endsWith('.elp') && !lower.endsWith('.elpx');
-}
+export async function openEditor(
+  root: HTMLElement,
+  status: StatusView,
+  token: string,
+  initial: DriveItem,
+  bytes: ArrayBuffer,
+  driveId?: string,
+  created = false,
+): Promise<void> {
+  const button = requiredElement(root, '#save-drive') as HTMLButtonElement;
+  const saving = new SavingModal();
+  const legacy = /\.elp$/i.test(initial.name);
+  const targetName = initial.name.replace(/\.elp$/i, '.elpx');
+  let file = initial;
+  let loaded = false;
+  let dirty = false;
+  setEditorTitle(root, targetName);
+  if (created) updateAddress();
+  status.set('Loading eXeLearning editor…');
+  const editor = new StaticEditorFrame(requiredElement(root, '#editor-host'));
+  try {
+    await editor.load(EDITOR_INDEX_PATH);
+    editor.onMessage(message => {
+      if (
+        message.type === 'EXELEARNING_READY' ||
+        message.type === 'DOCUMENT_LOAD_ERROR'
+      ) {
+        loaded = false;
+        button.disabled = true;
+        status.set(
+          'The editor restarted. Reopen this file to save changes.',
+          'error',
+        );
+      }
+      if (
+        message.type === 'EXELEARNING_EVENT' &&
+        message.event === 'PROJECT_DIRTY'
+      ) {
+        dirty = true;
+        if (loaded) status.set('Unsaved changes.', 'warning');
+      }
+      if (message.type === 'REQUEST_SAVE') button.click();
+    });
+    status.set('Opening…');
+    await editor.openFile({ bytes, filename: initial.name });
+  } catch (error) {
+    editor.destroy();
+    throw error;
+  }
 
-function convertElpToElpxName(name: string): string {
-  return name.replace(/\.elp$/i, '.elpx');
-}
+  if (!legacy && !getDriveItemPermissions(initial).canEdit) {
+    status.set('Opened in read-only mode.', 'warning');
+    return;
+  }
+  loaded = true;
+  button.disabled = false;
+  if (legacy) {
+    status.set(
+      'Opened legacy file. Saving will create a new .elpx in the same folder.',
+      'warning',
+    );
+  } else {
+    status.set(created ? 'Created.' : 'Opened.', 'success');
+  }
+  if (dirty) status.set('Unsaved changes.', 'warning');
+  button.addEventListener('click', () => void save());
+  window.addEventListener('beforeunload', event => {
+    if (dirty) event.preventDefault();
+  });
 
-function replaceItemIdInUrl(newItemId: string): void {
-  const url = new URL(window.location.href);
-  url.searchParams.set('itemId', newItemId);
-  window.history.replaceState(null, '', url.toString());
+  function updateAddress() {
+    const url = new URL(window.location.href);
+    url.pathname = `${APP_BASE_URL}open/`;
+    url.searchParams.delete('folderId');
+    url.searchParams.set('mode', 'editor');
+    url.searchParams.set('itemId', file.id);
+    const drive = file.parentReference?.driveId ?? driveId;
+    if (drive) url.searchParams.set('driveId', drive);
+    window.history.replaceState(null, '', url);
+  }
+
+  async function save(): Promise<void> {
+    if (!loaded || button.disabled) return;
+    button.disabled = true;
+    saving.showSaving();
+    try {
+      status.set('Requesting updated .elpx from the editor…');
+      const project = await editor.requestSave();
+      const convert = legacy && file.id === initial.id;
+      let saved: DriveItem | undefined;
+      if (convert) {
+        const parent = initial.parentReference;
+        if (!parent?.id)
+          throw new Error(
+            'Cannot create the new .elpx: the OneDrive parent folder is unknown.',
+          );
+        status.set('Creating in OneDrive…');
+        saved = await createDriveItem({
+          token,
+          parent: { itemId: parent.id, driveId: parent.driveId ?? driveId },
+          name: targetName,
+          bytes: project.bytes,
+          mimeType: ELPX_MIME_TYPE,
+          conflictBehavior: 'rename',
+        });
+      } else {
+        status.set('Checking for remote changes…');
+        const snapshot: OpenedDriveFileSnapshot = {
+          itemId: file.id,
+          driveId: file.parentReference?.driveId ?? driveId,
+          name: file.name,
+          eTag: file.eTag,
+          cTag: file.cTag,
+          lastModifiedDateTime: file.lastModifiedDateTime,
+        };
+        saved = await saveDriveFile({
+          token,
+          snapshot,
+          bytes: project.bytes,
+          resolveConflict: () => confirmOverwriteRemoteChange(file.name),
+        });
+      }
+      if (!saved) {
+        status.set('Save cancelled.', 'warning');
+        saving.hide();
+        return;
+      }
+
+      // A conflict copy or converted ELP becomes the target of every subsequent operation.
+      driveId =
+        saved.parentReference?.driveId ??
+        file.parentReference?.driveId ??
+        driveId;
+      file = saved;
+      updateAddress();
+      setEditorTitle(root, file.name);
+      dirty = !(await project.confirm().catch(() => false));
+      saving.hide();
+      if (loaded) {
+        status.set(
+          dirty
+            ? 'Saved to OneDrive. Check for unsaved changes.'
+            : 'Saved to OneDrive.',
+          dirty ? 'warning' : 'success',
+        );
+      }
+      void publishElpxThumbnail({
+        token,
+        ref: { itemId: file.id, driveId },
+        bytes: project.bytes,
+      });
+    } catch (error) {
+      saving.showError(formatError(error));
+      status.set(formatError(error), 'error');
+    } finally {
+      button.disabled = !loaded;
+    }
+  }
 }
